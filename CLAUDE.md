@@ -7,6 +7,8 @@
 - [docs/development.md](./docs/development.md) - MCP configs, adding tools, release workflow, coding style
 - [docs/testing.md](./docs/testing.md) - all test paths (MCP, standalone CLI, e2e)
 - [docs/mcp-client-library.md](./docs/mcp-client-library.md) - MCP client library architecture
+- [docs/features/20261031-greasy-brands-upstream/20261111-audit.md](./docs/features/20261031-greasy-brands-upstream/20261111-audit.md) - audit of the greasy-brands upstream contribution
+- [docs/features/20261031-greasy-brands-upstream/20261111-host-verification-recipe.md](./docs/features/20261031-greasy-brands-upstream/20261111-host-verification-recipe.md) - host verification recipe for the UA metadata plan
 - [microsoft/playwright-mcp](https://github.com/microsoft/playwright-mcp) - upstream reference
 
 ## Workflow Rules

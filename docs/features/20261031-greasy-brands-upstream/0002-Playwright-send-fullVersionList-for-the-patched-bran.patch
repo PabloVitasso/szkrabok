@@ -1,0 +1,368 @@
+From fde7d2eb6d4f53ebd0d328f48c5a6e8901aee42d Mon Sep 17 00:00:00 2001
+From: Pablo Vitasso <4544017+PabloVitasso@users.noreply.github.com>
+Date: Wed, 11 Nov 2026 20:21:31 +0100
+Subject: [PATCH 2/2] Playwright: send fullVersionList for the patched brand
+ list
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Brands alone leave the browser's own build in two places in the same
+request: navigator.userAgentData.fullVersionList and the
+Sec-CH-UA-Full-Version-List header. With a Chrome/120 user agent on a 155
+binary, Sec-CH-UA shows 120 while the full-version list still shows
+155.0.8059.79.
+
+Set fullVersion, fullVersionList and bitness from the user agent, so the
+surface agrees with the brand list. A reduced user agent (Chrome/N.0.0.0)
+can only be matched by N.0.0.0; a user agent that carries a real build gets
+a real fullVersionList. bitness is '' on Android user agents, which is what
+Chrome on Android reports — leaving the field unset falls back to the
+embedder's own bitness, so skipping it changes nothing.
+
+The uabrands suite now gates fullVersionList, bitness and an Android user
+agent, and its positive controls assert that the unpatched library and the
+REBROWSER_PATCHES_UA_BRANDS_FIX=0 run keep the binary's values.
+
+Patches regenerated with release/port.mjs playwright-core 1.64.1 --regen
+--write. Suite on Chrome for Testing 158.0.8127.18: uabrands 4/4 gates,
+webdriver,leaks 20/20.
+---
+ README.md                                |  4 +-
+ patches/playwright-core/1.64.1/lib.patch | 59 ++++++++++++++----------
+ patches/playwright-core/1.64.1/src.patch | 36 +++++++++++----
+ tests/suites/uabrands.mjs                | 45 ++++++++++++------
+ tests/workers/uabrands.mjs               |  9 +++-
+ 5 files changed, 102 insertions(+), 51 deletions(-)
+
+diff --git a/README.md b/README.md
+index 575a585..3bdf247 100644
+--- a/README.md
++++ b/README.md
+@@ -130,6 +130,8 @@ REBROWSER_PATCHES_WEBDRIVER_FIX=0
+ Playwright only. When you set `userAgent` on a context, Playwright sends Chrome the user agent string and platform hints but no brand list, so Chrome keeps its own: `navigator.userAgentData.brands` and the `Sec-CH-UA` header name the browser you actually launched (for Playwright's bundled Chromium, only `Chromium`) at its real version, whatever version your user agent claims. A page that compares the two sees the mismatch.
+ 
+ For a `Chrome/<major>` user agent the patch sends the brand list that Chrome of that major version sends, built the way Chrome builds it (`GenerateBrandVersionList` in Chromium's `user_agent_utils.cc`): `Google Chrome`, `Chromium` and the GREASE brand, in the order and with the GREASE name and version that major version uses. For example, `Chrome/131.0.0.0` gives `"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"`. It covers pages and service workers. Without a `userAgent` override nothing changes. User agents whose product brand is not Chrome's are left alone: Edge (`Edg/`, `EdgA/`, `EdgiOS/`, legacy `Edge/`), Opera (`OPR/`, `OPiOS/`), Samsung Internet (`SamsungBrowser/`), Yandex (`YaBrowser/`), Android WebView (`; wv)`) and `HeadlessChrome/`. The list above is what current Chrome sends; milestones from before the current GREASE scheme shipped used other forms and are not emulated.
++
++The patch also sets `fullVersionList`, `fullVersion` and `bitness`, because brands alone leave the browser's own build in `navigator.userAgentData.fullVersionList` and in the `Sec-CH-UA-Full-Version-List` header of the same request: with `Chrome/120.0.0.0` on a 155 binary, `Sec-CH-UA` shows 120 while `Sec-CH-UA-Full-Version-List` still shows `"Chromium";v="155.0.8059.79"`. A reduced user agent only carries `N.0.0.0`, so that is what the full version becomes; pass a real build in `userAgent` (e.g. `Chrome/131.0.6778.86`) to get a real `fullVersionList`. `bitness` is `''` on Android user agents, which is what Chrome on Android reports, and `64` elsewhere.
+ ```shell
+ # use 0 to disable this patch and keep the library's default behavior
+ REBROWSER_PATCHES_UA_BRANDS_FIX=0
+@@ -231,7 +233,7 @@ We're currently developing more patches to improve web automation transparency,
+ ## The fix doesn't help, I'm still getting blocked 🤯
+ ⚠️ It's important to know that this fix alone won't make your browser bulletproof and undetectable. You need to address **many other aspects** such as proxies, proper user-agent and fingerprints (canvas, WebGL), and more.
+ 
+-What the patches cover: the `Runtime.enable` leak, library names in stack traces and world names, `navigator.webdriver`, the automation infobar and the brand list behind a custom user agent. What they don't touch: the `HeadlessChrome` token in the headless user agent, fingerprints (canvas, WebGL, fonts, screen), your IP reputation and how your script behaves (timing, mouse movement). CAPTCHA and bot-management products such as Cloudflare Turnstile, hCaptcha or Google search score all of these, so the patches alone won't get you past them.
++What the patches cover: the `Runtime.enable` leak, library names in stack traces and world names, `navigator.webdriver`, the automation infobar and the user agent hints (`brands`, `fullVersionList`) behind a custom user agent. What they don't touch: the `HeadlessChrome` token in the headless user agent, fingerprints (canvas, WebGL, fonts, screen), your IP reputation and how your script behaves (timing, mouse movement). CAPTCHA and bot-management products such as Cloudflare Turnstile, hCaptcha or Google search score all of these, so the patches alone won't get you past them.
+ 
+ Always keep in mind: the less you manipulate browser internals via JS injections, the better. There are ways to detect that internal objects such as console, navigator, and others were affected by Proxy objects or Object.defineProperty. It's tricky, but it's always a cat-and-mouse game.
+ 
+diff --git a/patches/playwright-core/1.64.1/lib.patch b/patches/playwright-core/1.64.1/lib.patch
+index 87d7782..617c99f 100644
+--- a/patches/playwright-core/1.64.1/lib.patch
++++ b/patches/playwright-core/1.64.1/lib.patch
+@@ -385,31 +385,42 @@
+      };
+      CDPSession = class _CDPSession extends SdkObject {
+        constructor(parentSession, sessionId) {
+-@@ -38611,6 +38862,23 @@
++@@ -38611,8 +38862,34 @@
+    }
+    if (ua.includes("ARM"))
+      metadata.architecture = "arm";
+ +  const chromeMatch = ua.match(/Chrome\/(\d+)/);
+ +  const derivative = / (Edg|EdgA|EdgiOS|Edge|OPR|OPiOS|YaBrowser|SamsungBrowser|HeadlessChrome)\//.test(ua) || /; wv\)/.test(ua);
+ +  if (process.env["REBROWSER_PATCHES_UA_BRANDS_FIX"] !== "0" && chromeMatch && !derivative)
+-+    metadata.brands = greasedBrands(parseInt(chromeMatch[1], 10));
+-+  function greasedBrands(major) {
+-+    const chars = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
+-+    const order = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]][major % 6];
+-+    const list = [
+-+      { brand: `Not${chars[major % 11]}A${chars[(major + 1) % 11]}Brand`, version: ["8", "99", "24"][major % 3] },
+-+      { brand: "Chromium", version: String(major) },
+-+      { brand: "Google Chrome", version: String(major) }
+-+    ];
+-+    const brands = [];
+-+    for (let i = 0; i < 3; i++)
+-+      brands[order[i]] = list[i];
+-+    return brands;
+-+  }
+++    greasedUserAgentMetadata(metadata, ua, parseInt(chromeMatch[1], 10));
+    return metadata;
+  }
+++function greasedUserAgentMetadata(metadata, ua, major) {
+++  const fullVersion = /Chrome\/(\d+\.\d+\.\d+\.\d+)/.exec(ua)?.[1] ?? `${major}.0.0.0`;
+++  metadata.brands = greasedBrands(major);
+++  metadata.fullVersion = fullVersion;
+++  metadata.fullVersionList = greasedBrands(major, fullVersion);
+++  metadata.bitness = metadata.platform === "Android" ? "" : "64";
+++}
+++function greasedBrands(major, fullVersion) {
+++  const chars = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
+++  const greaseVersion = ["8", "99", "24"][major % 3];
+++  const order = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]][major % 6];
+++  const version3 = fullVersion ?? String(major);
+++  const list = [
+++    { brand: `Not${chars[major % 11]}A${chars[(major + 1) % 11]}Brand`, version: fullVersion ? `${greaseVersion}.0.0.0` : greaseVersion },
+++    { brand: "Chromium", version: version3 },
+++    { brand: "Google Chrome", version: version3 }
+++  ];
+++  const brands = [];
+++  for (let i = 0; i < 3; i++)
+++    brands[order[i]] = list[i];
+++  return brands;
+++}
+  var kCrashingWebUIHosts, CRPage, FrameSession;
+-@@ -38661,7 +38929,7 @@
++ var init_crPage = __esm({
++   "packages/playwright-core/src/server/chromium/crPage.ts"() {
++@@ -38661,7 +38938,7 @@
+          this._coverage = new CRCoverage(client);
+          this._browserContext = browserContext;
+          this._page = new Page(this, browserContext);
+@@ -418,7 +429,7 @@
+          this._networkManager = new CRNetworkManager(this._page, null);
+          this.updateOffline();
+          this.updateExtraHTTPHeaders();
+-@@ -39006,7 +39274,8 @@
++@@ -39006,7 +39283,8 @@
+            }),
+            this._client.send("Log.enable", {}),
+            lifecycleEventsEnabled = this._client.send("Page.setLifecycleEventsEnabled", { enabled: true }),
+@@ -428,7 +439,7 @@
+            this._client.send("Page.addScriptToEvaluateOnNewDocument", {
+              source: "",
+              worldName: this._crPage.utilityWorldName
+-@@ -39221,6 +39490,8 @@
++@@ -39221,6 +39499,8 @@
+          }
+          const url3 = event.targetInfo.url;
+          const worker = new Worker(this._page, url3);
+@@ -437,7 +448,7 @@
+          this._page.addWorker(event.sessionId, worker);
+          this._workerSessions.set(event.sessionId, session);
+          session.once("Runtime.executionContextCreated", async (event2) => {
+-@@ -39230,7 +39501,9 @@
++@@ -39230,7 +39510,9 @@
+            session.on("Inspector.workerScriptLoaded", () => worker.workerScriptLoaded());
+          else
+            worker.workerScriptLoaded();
+@@ -448,7 +459,7 @@
+          this._crPage._networkManager.addSession(session, this._page.frameManager.frame(event.targetInfo.parentFrameId ?? this._targetId) ?? void 0).catch(() => {
+          });
+          session._sendMayFail("Runtime.runIfWaitingForDebugger");
+-@@ -39287,7 +39560,18 @@
++@@ -39287,7 +39569,18 @@
+        async _onBindingCalled(event) {
+          const pageOrError = await this._crPage._page.waitForInitializedOrError();
+          if (!(pageOrError instanceof Error)) {
+@@ -468,7 +479,7 @@
+            if (context)
+              await this._page.onBindingCalled(event.payload, context);
+          }
+-@@ -39605,6 +39889,8 @@
++@@ -39605,6 +39898,8 @@
+        constructor(browserContext, session, url3) {
+          super(browserContext, url3);
+          this._session = session;
+@@ -477,7 +488,7 @@
+          this.browserContext = browserContext;
+          if (!process.env.PLAYWRIGHT_DISABLE_SERVICE_WORKER_NETWORK)
+            this._networkManager = new CRNetworkManager(null, this);
+-@@ -39637,8 +39923,9 @@
++@@ -39637,8 +39932,9 @@
+            const message = new ConsoleMessage(null, this, event.type, void 0, args, stackTraceToLocation(event.stackTrace), event.timestamp);
+            this.browserContext.emit(BrowserContext.Events.Console, message);
+          });
+@@ -489,7 +500,7 @@
+          session.send("Runtime.runIfWaitingForDebugger").catch((e) => {
+          });
+          session.on("Inspector.targetReloadedAfterCrash", () => {
+-@@ -44297,7 +44584,11 @@
++@@ -44297,7 +44593,11 @@
+            }).catch((e) => null);
+          });
+          Promise.all([
+@@ -502,7 +513,7 @@
+            session.send("Runtime.addBinding", { name: kBindingName2 }),
+            session.send("Page.enable"),
+            session.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+-@@ -44782,6 +45073,15 @@
++@@ -44782,6 +45082,15 @@
+            if (proxyBypassRules.length > 0)
+              chromeArguments.push(`--proxy-bypass-list=${proxyBypassRules.join(";")}`);
+          }
+diff --git a/patches/playwright-core/1.64.1/src.patch b/patches/playwright-core/1.64.1/src.patch
+index c543c18..d713273 100644
+--- a/patches/playwright-core/1.64.1/src.patch
++++ b/patches/playwright-core/1.64.1/src.patch
+@@ -219,7 +219,7 @@ index 74aa11c..747805e 100644
+        session.send('Page.enable'),
+        session.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+ diff --git a/src/server/chromium/crPage.ts b/src/server/chromium/crPage.ts
+-index 1510bd0..524d4f3 100644
++index 1510bd0..5d49ff6 100644
+ --- a/src/server/chromium/crPage.ts
+ +++ b/src/server/chromium/crPage.ts
+ @@ -105,7 +105,8 @@ export class CRPage implements PageDelegate {
+@@ -287,37 +287,53 @@ index 1510bd0..524d4f3 100644
+        if (context)
+          await this._page.onBindingCalled(event.payload, context);
+      }
+-@@ -1289,5 +1309,30 @@ export function calculateUserAgentMetadata(options: types.BrowserContextOptions)
++@@ -1289,5 +1309,46 @@ export function calculateUserAgentMetadata(options: types.BrowserContextOptions)
+    }
+    if (ua.includes('ARM'))
+      metadata.architecture = 'arm';
+ +  // [rebrowser-patches] without brands, Chromium falls back to the binary's own brand list,
+ +  // so a Chrome/N user agent reports e.g. only "Chromium" at the binary's version.
+-+  // Send the list Chrome N itself sends. REBROWSER_PATCHES_UA_BRANDS_FIX=0 turns it off.
+++  // Send what Chrome N itself sends. REBROWSER_PATCHES_UA_BRANDS_FIX=0 turns it off.
+ +  const chromeMatch = ua.match(/Chrome\/(\d+)/);
+ +  // Product-branded Chromium derivatives have their own brand list; Chrome's is wrong for them.
+ +  const derivative = / (Edg|EdgA|EdgiOS|Edge|OPR|OPiOS|YaBrowser|SamsungBrowser|HeadlessChrome)\//.test(ua) || /; wv\)/.test(ua);
+ +  if (process.env['REBROWSER_PATCHES_UA_BRANDS_FIX'] !== '0' && chromeMatch && !derivative)
+-+    metadata.brands = greasedBrands(parseInt(chromeMatch[1], 10));
+++    greasedUserAgentMetadata(metadata, ua, parseInt(chromeMatch[1], 10));
++   return metadata;
++ }
+++
+++// [rebrowser-patches] brands plus the fields that go with them. Brands alone leave the binary's
+++// build in fullVersionList and in the Sec-CH-UA-Full-Version-List header of the same request,
+++// which is a stronger tell than either field on its own. A reduced user agent (Chrome/N.0.0.0)
+++// can only be matched by N.0.0.0; pass a real build in the user agent to get a real full version list.
+++function greasedUserAgentMetadata(metadata: Protocol.Emulation.UserAgentMetadata, ua: string, major: number): void {
+++  const fullVersion = /Chrome\/(\d+\.\d+\.\d+\.\d+)/.exec(ua)?.[1] ?? `${major}.0.0.0`;
+++  metadata.brands = greasedBrands(major);
+++  metadata.fullVersion = fullVersion;
+++  metadata.fullVersionList = greasedBrands(major, fullVersion);
+++  metadata.bitness = metadata.platform === 'Android' ? '' : '64';
+++}
+ +
+ +// [rebrowser-patches] port of GenerateBrandVersionList + GetGreasedUserAgentBrandVersion +
+ +// GetRandomOrder (size 3) in components/embedder_support/user_agent_utils.cc.
+ +// Entry i of [GREASE, Chromium, Google Chrome] goes to index order[i]; all of it is seeded by the major version.
+-+function greasedBrands(major: number): Protocol.Emulation.UserAgentBrandVersion[] {
+++// Pass fullVersion to build the list for navigator.userAgentData.fullVersionList: the GREASE entry
+++// keeps the .0.0.0 suffix there and the Chrome entries carry the full version.
+++function greasedBrands(major: number, fullVersion?: string): Protocol.Emulation.UserAgentBrandVersion[] {
+ +  const chars = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'];
+++  const greaseVersion = ['8', '99', '24'][major % 3];
+ +  const order = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]][major % 6];
+++  const version = fullVersion ?? String(major);
+ +  const list = [
+-+    { brand: `Not${chars[major % 11]}A${chars[(major + 1) % 11]}Brand`, version: ['8', '99', '24'][major % 3] },
+-+    { brand: 'Chromium', version: String(major) },
+-+    { brand: 'Google Chrome', version: String(major) },
+++    { brand: `Not${chars[major % 11]}A${chars[(major + 1) % 11]}Brand`, version: fullVersion ? `${greaseVersion}.0.0.0` : greaseVersion },
+++    { brand: 'Chromium', version },
+++    { brand: 'Google Chrome', version },
+ +  ];
+ +  const brands: Protocol.Emulation.UserAgentBrandVersion[] = [];
+ +  for (let i = 0; i < 3; i++)
+ +    brands[order[i]] = list[i];
+ +  return brands;
+ +}
+-   return metadata;
+- }
+ diff --git a/src/server/chromium/crServiceWorker.ts b/src/server/chromium/crServiceWorker.ts
+ index abd6f58..75f4902 100644
+ --- a/src/server/chromium/crServiceWorker.ts
+diff --git a/tests/suites/uabrands.mjs b/tests/suites/uabrands.mjs
+index b0c3f5b..b562e50 100644
+--- a/tests/suites/uabrands.mjs
++++ b/tests/suites/uabrands.mjs
+@@ -1,16 +1,23 @@
+ // Suite "uabrands": with a userAgent override, Playwright sends Emulation.setUserAgentOverride without brands, so
+-// Chromium keeps the binary's own brand list (e.g. only "Chromium" at the binary's version) whatever the UA says.
+-// The patched library sends the list that Chrome of the UA's major version sends.
++// Chromium keeps the binary's own brand list (e.g. only "Chromium" at the binary's version) whatever the UA says,
++// and the binary's build stays in fullVersionList and in the Sec-CH-UA-Full-Version-List header.
++// The patched library sends the list that Chrome of the UA's major version sends, plus the matching full version.
+ //
+-//   UA: Chrome/131 (far from any test binary). Expected = what real Chrome 131 sends as Sec-CH-UA.
+-//   controls (must differ from expected): the unpatched upstream library; the patched library with REBROWSER_PATCHES_UA_BRANDS_FIX=0
+-//   gate (must equal expected): patched default, in the page. The dedicated-worker value is reported, not gated.
++//   UA: Chrome/131 (far from any test binary). Expected = what real Chrome 131 sends as Sec-CH-UA, and the
++//   fullVersionList form of the same list for a reduced user agent (131.0.0.0).
++//   controls (must differ from both): the unpatched upstream library; the patched library with REBROWSER_PATCHES_UA_BRANDS_FIX=0
++//   gates (must equal expected): patched default — brands, fullVersionList and bitness, in the page; and patched
++//   with an Android user agent — same brands, bitness '' (what Chrome on Android reports; leaving the field unset
++//   would fall back to the host's bitness).
++//   The dedicated-worker value is reported, not gated.
+ import path from 'node:path'
+ import { newSuite, table } from '../lib/report.mjs'
+ import { run as runCmd, lastJsonLine, tail } from '../lib/util.mjs'
+ 
+ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
++const UA_ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+ const EXPECTED = '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"'
++const EXPECTED_FVL = '"Google Chrome";v="131.0.0.0", "Chromium";v="131.0.0.0", "Not_A Brand";v="24.0.0.0"'
+ 
+ export async function run(ctx) {
+   const s = newSuite('uabrands')
+@@ -19,23 +26,31 @@ export async function run(ctx) {
+   const fam = ctx.project.pw
+   if (fam) {
+     const cfgs = [
+-      { id: `pw-unpatched-${fam.upstream.name}@${fam.upstream.version}`, lib: fam.upstream.alias, env: {}, expect: false, control: true },
+-      { id: 'pw-patched-UA_BRANDS_FIX=0', lib: fam.patched.name, env: { REBROWSER_PATCHES_UA_BRANDS_FIX: '0' }, expect: false, control: true },
+-      { id: 'pw-patched-default', lib: fam.patched.name, env: {}, expect: true, control: false },
++      { id: `pw-unpatched-${fam.upstream.name}@${fam.upstream.version}`, lib: fam.upstream.alias, ua: UA, env: {}, expect: false, control: true },
++      { id: 'pw-patched-UA_BRANDS_FIX=0', lib: fam.patched.name, ua: UA, env: { REBROWSER_PATCHES_UA_BRANDS_FIX: '0' }, expect: false, control: true },
++      { id: 'pw-patched-default', lib: fam.patched.name, ua: UA, env: {}, expect: true, expectBitness: '64', control: false },
++      { id: 'pw-patched-android', lib: fam.patched.name, ua: UA_ANDROID, env: {}, expect: true, expectBitness: '', control: false },
+     ]
+     for (const c of cfgs) {
+-      const r = await runCmd('node', [path.join(ctx.project.workers, 'uabrands.mjs'), c.lib, ctx.chrome.path, url, UA], {
++      const r = await runCmd('node', [path.join(ctx.project.workers, 'uabrands.mjs'), c.lib, ctx.chrome.path, url, c.ua], {
+         cwd: ctx.project.dir, display: true, tmp: ctx.tmp, env: c.env, timeoutMs: 120000,
+       })
+       const out = r.code === 0 ? lastJsonLine(r.stdout) : null
+-      const pass = out !== null && (out.page === EXPECTED) === c.expect
++      const brandsOk = out !== null && (out.page === EXPECTED) === c.expect
++      const fullOk = out !== null && (out.fvl === EXPECTED_FVL) === c.expect
++      const bitsOk = out !== null && (c.expect ? out.bitness === c.expectBitness : true)
++      const pass = brandsOk && fullOk && bitsOk
+       const shown = out ? String(out.page) : 'RUN FAILED'
+-      ctx.log(`[uabrands] ${c.id}: page brands = ${shown}; worker = ${out ? out.worker : '-'}; binary = ${out ? out.binary : '-'}`)
+-      s.rows.push({ config: c.id, family: fam.key, lib: c.lib, control: c.control, expect: c.expect ? EXPECTED : `not ${EXPECTED}`, value: out, pass, error: out ? undefined : tail(r.stderr || r.stdout, 300) })
+-      s.gate(c.id, pass, out ? `${c.control ? 'control' : 'patched'}: brands = ${shown}, expected ${c.expect ? '' : 'not '}${EXPECTED}` : `run failed: ${tail(r.stderr || r.stdout, 200)}`, { broken: c.control })
+-      rows.push([c.id, c.control ? 'control' : 'gate', shown, out ? String(out.worker) : '-', pass ? 'PASS' : 'FAIL'])
++      const shownFvl = out ? String(out.fvl) : 'RUN FAILED'
++      ctx.log(`[uabrands] ${c.id}: page brands = ${shown}; fvl = ${shownFvl}; bitness = ${out ? JSON.stringify(out.bitness) : '-'}; worker = ${out ? out.worker : '-'}; binary = ${out ? out.binary : '-'}`)
++      s.rows.push({ config: c.id, family: fam.key, lib: c.lib, control: c.control, expect: c.expect ? EXPECTED : `not ${EXPECTED}`, expectFvl: c.expect ? EXPECTED_FVL : `not ${EXPECTED_FVL}`, value: out, pass, error: out ? undefined : tail(r.stderr || r.stdout, 300) })
++      const detail = out
++        ? `${c.control ? 'control' : 'patched'}: brands = ${shown} (expected ${c.expect ? '' : 'not '}${EXPECTED}), fullVersionList = ${shownFvl} (expected ${c.expect ? '' : 'not '}${EXPECTED_FVL}), bitness = ${JSON.stringify(out.bitness)} (expected ${c.expect ? JSON.stringify(c.expectBitness) : 'any'})`
++        : `run failed: ${tail(r.stderr || r.stdout, 200)}`
++      s.gate(c.id, pass, detail, { broken: c.control })
++      rows.push([c.id, c.control ? 'control' : 'gate', shown, shownFvl, out ? JSON.stringify(out.bitness) : '-', out ? String(out.worker) : '-', pass ? 'PASS' : 'FAIL'])
+     }
+   }
+-  for (const l of table(['config', 'role', 'page brands', 'worker brands', 'result'], rows)) s.line(l)
++  for (const l of table(['config', 'role', 'page brands', 'page fullVersionList', 'bitness', 'worker brands', 'result'], rows)) s.line(l)
+   return s.finish()
+ }
+diff --git a/tests/workers/uabrands.mjs b/tests/workers/uabrands.mjs
+index 8c36183..c8bef1d 100644
+--- a/tests/workers/uabrands.mjs
++++ b/tests/workers/uabrands.mjs
+@@ -17,7 +17,14 @@ try {
+     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })))
+     const worker = await Promise.race([new Promise(r => { w.onmessage = e => r(e.data) }), new Promise(r => setTimeout(() => r(null), 5000))])
+     w.terminate()
+-    return { page: header(navigator.userAgentData && navigator.userAgentData.brands), worker: header(worker) }
++    // High entropy values need a secure context; 127.0.0.1 counts as one.
++    const hi = navigator.userAgentData ? await navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'bitness']) : {}
++    return {
++      page: header(navigator.userAgentData && navigator.userAgentData.brands),
++      worker: header(worker),
++      fvl: header(hi.fullVersionList),
++      bitness: hi.bitness ?? null,
++    }
+   })
+   out.binary = browser.version()
+ } catch (e) {
+-- 
+2.43.0
+
