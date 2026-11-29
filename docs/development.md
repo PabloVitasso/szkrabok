@@ -253,7 +253,7 @@ When upgrading:
    ```bash
    node packages/runtime/scripts/patch-playwright.js
    ```
-   All 11 entries must report `patched`. If any fail, the script rolls back and exits 1 — the anchor string changed upstream and the patch script needs updating first.
+   All 12 entries must report `patched`. If any fail, the script rolls back and exits 1 — the anchor string changed upstream and the patch script needs updating first.
 
    **Patch locations (as of 1.65.0):**
 
@@ -272,6 +272,7 @@ When upgrading:
    | page — evaluateExpression | `src/server/page.ts` | Inserts `getExecutionContext()`, updates `evaluateExpression` |
    | page — PageBinding.dispatch | `src/server/page.ts` | Guards non-JSON payloads |
    | utilityScriptSource | `src/generated/utilityScriptSource.ts` | Renames `UtilityScript` class inside embedded string |
+   | chromium — webdriver fix | `src/server/chromium/chromium.ts` | `REBROWSER_PATCHES_WEBDRIVER_FIX` (on by default): appends `--disable-blink-features=AutomationControlled` (merged with the user's own) to hide `navigator.webdriver`, and drops three page-observable default switches (`--disable-ipc-flooding-protection`, `--disable-popup-blocking`, and `ThirdPartyStoragePartitioning` from `--disable-features`) |
 
    **Side effect: no CDP console events.** With `Runtime.enable` suppressed, `Runtime.consoleAPICalled` never reaches Playwright. Anything that waits on a console message hangs until its timeout. The known case is `page.setContent()`: it waits for a `console.debug` tag and always times out (30s), even though the content is written. Use `page.evaluate(html => { document.open(); document.write(html); document.close(); }, html)` instead (see `tests/playwright/integration/scrape.spec.js`, R2 in the hardening feature file). The same likely applies to `page.on('console')` listeners; not verified.
 
@@ -282,7 +283,7 @@ When upgrading:
    | 1.61.0 | `_updateUserAgent` local var renamed `options2` → `options`; `context()` in frames gained a `noUtilityWorld?.()` guard at the top |
    | 1.62.1 | Worker constructor/callsite param renamed `url2` → `url3` in both `crPage.ts` and `page.ts` sections |
    | 1.63.0 | `PageBinding.dispatch` param renamed `context2` → `context` in `page.ts` section |
-   | 1.64.1 | crPage Worker callsite CDP session variable renamed `session2` → `session`; page.ts `Worker.evaluateExpression`/`Handle` param renamed `arg` → `arg2`. Both patch script and greasy shared-worker block detect the variable name so the same script covers 1.63.0 and 1.64.1. |
+   | 1.64.1 | crPage Worker callsite CDP session variable renamed `session2` → `session`; page.ts `Worker.evaluateExpression`/`Handle` param renamed `arg` → `arg2`. The patch script detects the session variable name. **1.63.0 is no longer covered:** its `page.ts` evaluate methods use the pre-rename `arg` form, which patch #9's fallback branch (now `arg2` / `_executionContext`) does not match, so the generator aborts before patch #12. The 1.63.0 patch was dropped — the shipped pin is 1.65.0. |
    | 1.65.0 | `Worker` gained `_executionContext(progress2)` (races `_executionContextPromise` against `openScope`) and the evaluate methods now delegate to it — the patch hooks `_executionContext` and keeps the race. `Frame.context()` promise locals renamed `contextOrDestroyedReason`/`destroyedReason` → `contextOrDestroyedError`/`destroyedError`, and `throw new Error(…)` → `throw` — the patch now anchors on the signature only and inserts ahead of the promise tail, so it survives that drift. Needs a fresh Chromium (`npx playwright install chromium`) and Firefox revision; `docs/development.md#refreshing-firefox-binaries-after-a-playwright-core-upgrade`.
 
    If a patch fails, the script rolls back and prints which anchor wasn't found. Update the anchor string in `patch-playwright.js`. The verify script, `doctor`, `launch()` and the patch tests only check markers, not anchors — no changes needed there unless you add or remove a patch. Markers live in one place: `packages/runtime/patch-check.js`.

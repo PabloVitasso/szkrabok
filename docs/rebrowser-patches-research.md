@@ -54,7 +54,7 @@ doesn't apply. Tradeoff: `window.*` vars set by page scripts are not accessible.
 | mainWorldExecution | fail   | requires alwaysIsolated; conflicts with dummyFn             |
 | runtimeEnableLeak  | pass   | Runtime.enable suppressed                                   |
 | exposeFunctionLeak | fail   | unfixable - detectable `__playwright__binding__` window key |
-| navigatorWebdriver | pass   | stealth plugin                                              |
+| navigatorWebdriver | pass   | stealth plugin + patch #12 (`--disable-blink-features=AutomationControlled`) |
 | viewport           | pass   | non-default viewport                                        |
 | pwInitScripts      | pass   | stealth plugin                                              |
 | bypassCsp          | pass   | CSP not bypassed                                            |

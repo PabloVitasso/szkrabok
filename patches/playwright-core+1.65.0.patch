@@ -1600,3 +1600,21 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
  function profileInUseError(logs) {
    const markers = [
      "Failed to create a ProcessSingleton for your profile directory.",
+@@ -45202,6 +45255,17 @@
+           if (proxyBypassRules.length > 0)
+             chromeArguments.push(`--proxy-bypass-list=${proxyBypassRules.join(";")}`);
+         }
++        if (process.env['REBROWSER_PATCHES_WEBDRIVER_FIX'] !== '0') {
++          const featuresPrefix = '--disable-features=';
++          const patchedArguments = chromeArguments
++            .filter((a) => a !== '--disable-ipc-flooding-protection' && a !== '--disable-popup-blocking')
++            .map((a) => a.startsWith(featuresPrefix) ? featuresPrefix + a.substring(featuresPrefix.length).split(',').filter((f) => f !== 'ThirdPartyStoragePartitioning').join(',') : a);
++          const blinkPrefix = '--disable-blink-features=';
++          const userBlinkFeatures = args.filter((a) => a.startsWith(blinkPrefix)).flatMap((a) => a.substring(blinkPrefix.length).split(',')).map((f) => f.trim()).filter(Boolean);
++          patchedArguments.push(blinkPrefix + [...new Set(['AutomationControlled', ...userBlinkFeatures])].join(','));
++          patchedArguments.push(...args.filter((a) => !a.startsWith(blinkPrefix)));
++          return patchedArguments;
++        }
+         chromeArguments.push(...args);
+         return chromeArguments;
+       }

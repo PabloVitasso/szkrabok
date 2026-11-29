@@ -476,6 +476,42 @@ const patches = [
     },
   },
 
+  // ── 12. chromium — webdriver fix (AutomationControlled + drop switches) ──────
+  // Upstream rebrowser REBROWSER_PATCHES_WEBDRIVER_FIX (on by default), added
+  // 2026-10-19 (955267a5). Two independent effects on the final Chromium launch args:
+  //   1. Appends --disable-blink-features=AutomationControlled (merged with the
+  //      user's own --disable-blink-features) → hides navigator.webdriver.
+  //   2. Drops three page-observable default switches: --disable-ipc-flooding-protection,
+  //      --disable-popup-blocking, and the ThirdPartyStoragePartitioning entry inside
+  //      --disable-features.
+  // The block is inserted ahead of `chromeArguments.push(...args)` and returns early;
+  // the original two lines stay as the WEBDRIVER_FIX=0 fallback.
+  {
+    name: 'chromium: webdriver fix (AutomationControlled + drop switches)',
+    section: 'packages/playwright-core/src/server/chromium/chromium.ts',
+    apply: sec => strReplace(
+      'chromium: webdriver fix (AutomationControlled + drop switches)',
+      sec,
+      `        chromeArguments.push(...args);
+        return chromeArguments;
+      }`,
+      `        if (process.env['REBROWSER_PATCHES_WEBDRIVER_FIX'] !== '0') {
+          const featuresPrefix = '--disable-features=';
+          const patchedArguments = chromeArguments
+            .filter((a) => a !== '--disable-ipc-flooding-protection' && a !== '--disable-popup-blocking')
+            .map((a) => a.startsWith(featuresPrefix) ? featuresPrefix + a.substring(featuresPrefix.length).split(',').filter((f) => f !== 'ThirdPartyStoragePartitioning').join(',') : a);
+          const blinkPrefix = '--disable-blink-features=';
+          const userBlinkFeatures = args.filter((a) => a.startsWith(blinkPrefix)).flatMap((a) => a.substring(blinkPrefix.length).split(',')).map((f) => f.trim()).filter(Boolean);
+          patchedArguments.push(blinkPrefix + [...new Set(['AutomationControlled', ...userBlinkFeatures])].join(','));
+          patchedArguments.push(...args.filter((a) => !a.startsWith(blinkPrefix)));
+          return patchedArguments;
+        }
+        chromeArguments.push(...args);
+        return chromeArguments;
+      }`
+    ),
+  },
+
 ]
 
 // ── patch markers and stamp ───────────────────────────────────────────────────

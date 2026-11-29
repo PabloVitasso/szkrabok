@@ -22,6 +22,7 @@ export const REBROWSER_PATCH_MARKERS = Object.freeze([
   'getExecutionContext',
   'var __pwUs = class',
   'REBROWSER_PATCHES_RUNTIME_FIX_MODE',
+  'REBROWSER_PATCHES_WEBDRIVER_FIX',
 ]);
 
 export const PATCH_MARKERS = Object.freeze([

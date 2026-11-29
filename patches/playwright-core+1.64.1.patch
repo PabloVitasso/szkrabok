@@ -65,7 +65,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        _setPendingDocument(documentInfo) {
          this._pendingDocument = documentInfo;
-@@ -24972,14 +24983,24 @@
+@@ -24972,9 +24983,20 @@
        async frameElement(progress2) {
          return await progress2.race(this._page.delegate.getFrameElement(this));
        }
@@ -73,30 +73,21 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
 +      context(world, useContextPromise = false) {
          if (this._page.delegate.noUtilityWorld?.())
            world = "main";
--        return this._contextData.get(world).contextPromise.then((contextOrDestroyedReason) => {
--          if (contextOrDestroyedReason instanceof ExecutionContext)
--            return contextOrDestroyedReason;
--          throw new Error(contextOrDestroyedReason.destroyedReason);
--        });
-+        if (process.env['REBROWSER_PATCHES_RUNTIME_FIX_MODE'] === '0' || this._contextData.get(world).context || useContextPromise) {
-+          return this._contextData.get(world).contextPromise.then((contextOrDestroyedReason) => {
-+            if (contextOrDestroyedReason instanceof ExecutionContext)
-+              return contextOrDestroyedReason;
-+            throw new Error(contextOrDestroyedReason.destroyedReason);
-+          });
++        const needsEmit = process.env['REBROWSER_PATCHES_RUNTIME_FIX_MODE'] !== '0' && !this._contextData.get(world).context && !useContextPromise
++        if (needsEmit) {
++          const crSession = (this._page.delegate._sessions?.get(this._id) || this._page.delegate._mainFrameSession)?._client
++          return crSession.__re__emitExecutionContext({ world, targetId: this._id, frame: this, utilityWorldName: this._page.delegate?.utilityWorldName })
++            .then(() => this.context(world, true))
++            .catch(error => {
++              if (error.message.includes('No frame for given id found'))
++                return { destroyedReason: 'Frame was detached' }
++              console.error('[rebrowser-patches][frames.context] error:', error)
++            })
 +        }
-+        const crSession = (this._page.delegate._sessions?.get(this._id) || this._page.delegate._mainFrameSession)?._client
-+        return crSession.__re__emitExecutionContext({ world, targetId: this._id, frame: this, utilityWorldName: this._page.delegate?.utilityWorldName })
-+          .then(() => this.context(world, true))
-+          .catch(error => {
-+            if (error.message.includes('No frame for given id found'))
-+              return { destroyedReason: 'Frame was detached' }
-+            console.error('[rebrowser-patches][frames.context] error:', error)
-+          })
-       }
-       mainContext() {
-         return this.context("main");
-@@ -36406,6 +36427,79 @@
+         return this._contextData.get(world).contextPromise.then((contextOrDestroyedReason) => {
+           if (contextOrDestroyedReason instanceof ExecutionContext)
+             return contextOrDestroyedReason;
+@@ -36406,6 +36428,79 @@
          }
          this._callbacks.clear();
        }
@@ -176,7 +167,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
      };
      CDPSession = class _CDPSession extends SdkObject {
        constructor(parentSession, sessionId) {
-@@ -38552,28 +38646,28 @@
+@@ -38552,28 +38647,28 @@
  }
  async function emulateLocale(session, locale) {
    try {
@@ -215,7 +206,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
    const metadata = {
      mobile: !!options.isMobile,
      model: "",
-@@ -38601,22 +38695,21 @@
+@@ -38601,22 +38696,21 @@
    } else if (macOSMatch) {
      metadata.platform = "macOS";
      metadata.platformVersion = macOSMatch[1];
@@ -241,7 +232,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
      init_assert();
      init_stackTrace();
      init_eventsHelper();
-@@ -38639,12 +38732,12 @@
+@@ -38639,12 +38733,12 @@
      init_videoRecorder();
      init_progress();
      kCrashingWebUIHosts = {
@@ -257,7 +248,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          // Holds window features for the next popup being opened via window.open,
          // until the popup target arrives. This could be racy if two oopifs
          // simultaneously call window.open with window features: the order
-@@ -38672,13 +38765,12 @@
+@@ -38672,13 +38766,12 @@
          if (opener && !browserContext._options.noDefaultViewport) {
            const features = opener._nextWindowOpenPopupFeatures.shift() || [];
            const viewportSize = helper.getViewportSizeFromWindowFeatures(features);
@@ -276,7 +267,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        static mainFrameSession(page) {
          const crPage = page.delegate;
-@@ -38686,12 +38778,10 @@
+@@ -38686,12 +38779,10 @@
        }
        async _forAllFrameSessions(cb) {
          const frameSessions = Array.from(this._sessions.values());
@@ -293,7 +284,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
              throw e;
            });
          }));
-@@ -38699,8 +38789,7 @@
+@@ -38699,8 +38790,7 @@
        _sessionForFrame(frame) {
          while (!this._sessions.has(frame._id)) {
            const parent = frame.parentFrame();
@@ -303,7 +294,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
            frame = parent;
          }
          return this._sessions.get(frame._id);
-@@ -38713,8 +38802,7 @@
+@@ -38713,8 +38803,7 @@
          this._mainFrameSession._willBeginDownload();
        }
        didClose() {
@@ -313,7 +304,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          this._page._didClose();
        }
        async navigateFrame(frame, url3, referrer) {
-@@ -38722,21 +38810,16 @@
+@@ -38722,21 +38811,16 @@
          return this._sessionForFrame(frame)._navigate(frame, url3, referrer);
        }
        _assertNavigationDoesNotCrashBrowser(url3) {
@@ -339,7 +330,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        async updateOffline() {
          await this._networkManager.setOffline(!!this._browserContext._options.offline);
-@@ -38751,16 +38834,16 @@
+@@ -38751,16 +38835,16 @@
          await this._mainFrameSession._client.send("Page.bringToFront");
        }
        async updateEmulateMedia() {
@@ -359,7 +350,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        async reload() {
          await this._mainFrameSession._client.send("Page.reload");
-@@ -38768,9 +38851,10 @@
+@@ -38768,9 +38852,10 @@
        async _go(delta) {
          const history = await this._mainFrameSession._client.send("Page.getNavigationHistory");
          const entry = history.entries[history.currentIndex + delta];
@@ -373,7 +364,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          return true;
        }
        goBack() {
-@@ -38783,25 +38867,28 @@
+@@ -38783,25 +38868,28 @@
          await this._mainFrameSession._client.send("HeapProfiler.collectGarbage");
        }
        async addInitScript(initScript, world = "main") {
@@ -411,7 +402,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          if (!documentRect) {
            documentRect = {
              x: visualViewport.pageX + viewportRect.x,
-@@ -38812,14 +38899,24 @@
+@@ -38812,14 +38900,24 @@
              })
            };
          }
@@ -439,7 +430,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          }
          return Buffer.from(result2.data, "base64");
        }
-@@ -38842,12 +38939,10 @@
+@@ -38842,12 +38940,10 @@
            maxWidth: options.width,
            maxHeight: options.height,
            maxFramesInFlight: (options.fps ?? 0) > 30 ? 10 : 5
@@ -454,7 +445,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        rafCountForStablePosition() {
          return 1;
-@@ -38857,8 +38952,7 @@
+@@ -38857,8 +38953,7 @@
        }
        async setInputFilePaths(progress2, handle, files) {
          const frame = await handle.ownerFrame(progress2);
@@ -464,7 +455,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          const parentSession = this._sessionForFrame(frame);
          await progress2.race(parentSession._client.send("DOM.setFileInputFiles", {
            objectId: handle._objectId,
-@@ -38869,11 +38963,10 @@
+@@ -38869,11 +38964,10 @@
          return this._sessionForHandle(handle)._adoptElementHandle(handle, to);
        }
        async inputActionEpilogue() {
@@ -478,7 +469,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        async pdf(options) {
          return this._pdf.generate(options);
-@@ -38883,175 +38976,144 @@
+@@ -38883,175 +38977,144 @@
        }
        async getFrameElement(frame) {
          let parent = frame.parentFrame();
@@ -742,7 +733,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          }
          if (this._isMainFrame() && this._crPage._browserContext._browser._isConnecting && !browserOptions.noInspectorEnableOnConnect) {
            promises2.push(this._client._sendMayFail("Inspector.enable"));
-@@ -39061,61 +39123,55 @@
+@@ -39061,61 +39124,55 @@
          await Promise.all(promises2);
          if (browserOptions.isWebView) {
            for (let attempt = 0; attempt < 10; ++attempt) {
@@ -830,7 +821,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          const session = this._crPage._sessionForFrame(frame);
          return session && session !== this && !session._swappedIn;
        }
-@@ -39124,8 +39180,7 @@
+@@ -39124,8 +39181,7 @@
          if (frameSession && frameId !== this._targetId) {
            frameSession._swappedIn = true;
            const frame = this._page.frameManager.frame(frameId);
@@ -840,7 +831,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
            return;
          }
          if (parentFrameId && !this._page.frameManager.frame(parentFrameId)) {
-@@ -39134,21 +39189,16 @@
+@@ -39134,21 +39190,16 @@
          this._page.frameManager.frameAttached(frameId, parentFrameId);
        }
        _onFrameNavigated(framePayload, initial) {
@@ -867,7 +858,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          this._page.frameManager.frameCommittedSameDocumentNavigation(frameId, url3);
        }
        _onFrameDetached(frameId, reason) {
-@@ -39157,37 +39207,29 @@
+@@ -39157,37 +39208,29 @@
          }
          if (reason === "swap") {
            const frame = this._page.frameManager.frame(frameId);
@@ -911,7 +902,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        _onAttachedToTarget(parentSession, event) {
          if (this._bufferedAttachedToTargetEvents) {
-@@ -39202,51 +39244,49 @@
+@@ -39202,51 +39245,49 @@
              const parentFrame = this._page.frameManager.frame(event.targetInfo.parentFrameId) ?? this._page.mainFrame();
              frame = this._page.frameManager.frameAttached(targetId, parentFrame._id);
            }
@@ -985,7 +976,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          this._workerSessions.delete(sessionId);
          this._crPage._networkManager.removeSession(workerSession);
          workerSession.dispose();
-@@ -39254,8 +39294,7 @@
+@@ -39254,8 +39295,7 @@
          return true;
        }
        _onDetachedFromTarget(parentSession, event) {
@@ -995,7 +986,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          const childFrameSession = this._crPage._sessions.get(event.targetId);
          if (!childFrameSession) {
            parentSession.disposeChildSession(event.sessionId);
-@@ -39265,9 +39304,8 @@
+@@ -39265,9 +39305,8 @@
            childFrameSession.dispose();
            return;
          }
@@ -1007,7 +998,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
            childFrameSession.dispose();
          });
        }
-@@ -39279,33 +39317,26 @@
+@@ -39279,33 +39318,26 @@
            return;
          }
          const context = this._contextIdToContext.get(event.executionContextId);
@@ -1052,7 +1043,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        _onDialogClosed() {
          this._page.browserContext.dialogManager.dialogWasClosedInBrowser(this._page);
-@@ -39322,9 +39353,15 @@
+@@ -39322,9 +39354,15 @@
          }
        }
        _onLogEntryAdded(event) {
@@ -1071,7 +1062,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          if (source14 !== "worker") {
            const location2 = {
              url: url3 || "",
-@@ -39335,11 +39372,9 @@
+@@ -39335,11 +39373,9 @@
          }
        }
        async _onFileChooserOpened(event) {
@@ -1085,7 +1076,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          let handle;
          try {
            const utilityContext = await frame.utilityContext();
-@@ -39362,22 +39397,21 @@
+@@ -39362,22 +39398,21 @@
            viewportWidth: payload.metadata.deviceWidth,
            viewportHeight: payload.metadata.deviceHeight
          }).then(() => {
@@ -1114,7 +1105,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          const viewportSize = emulatedSize.viewport;
          const screenSize = emulatedSize.screen;
          const isLandscape = screenSize.width > screenSize.height;
-@@ -39388,22 +39422,40 @@
+@@ -39388,22 +39423,40 @@
            screenWidth: screenSize.width,
            screenHeight: screenSize.height,
            deviceScaleFactor: options.deviceScaleFactor || 1,
@@ -1166,7 +1157,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
              if (this._crPage._browserContext.isPersistentContext()) {
                insets.height += 46;
              }
-@@ -39418,7 +39470,9 @@
+@@ -39418,7 +39471,9 @@
          this._metricsOverride = metricsOverride;
        }
        async windowBounds() {
@@ -1177,7 +1168,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
            windowId: this._windowId
          });
          return bounds;
-@@ -39436,13 +39490,23 @@
+@@ -39436,13 +39491,23 @@
          const reducedMotion = emulatedMedia.reducedMotion === "no-override" ? "" : emulatedMedia.reducedMotion;
          const forcedColors = emulatedMedia.forcedColors === "no-override" ? "" : emulatedMedia.forcedColors;
          const contrast = emulatedMedia.contrast === "no-override" ? "" : emulatedMedia.contrast;
@@ -1208,7 +1199,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        async _updateUserAgent() {
          const options = this._crPage._browserContext._options;
-@@ -39458,49 +39522,53 @@
+@@ -39458,49 +39523,53 @@
        }
        async _updateFileChooserInterception(initial) {
          const enabled = this._page.fileChooserIntercepted();
@@ -1281,7 +1272,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          const nodeInfo = await this._client.send("DOM.describeNode", {
            objectId: documentElement._objectId
          });
-@@ -39512,31 +39580,36 @@
+@@ -39512,31 +39581,36 @@
          const result2 = await this._client._sendMayFail("DOM.getBoxModel", {
            objectId: handle._objectId
          });
@@ -1328,7 +1319,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          } finally {
            __callDispose(_stack, _error, _hasError);
          }
-@@ -39545,11 +39618,9 @@
+@@ -39545,11 +39619,9 @@
          return await this._client.send("DOM.scrollIntoViewIfNeeded", {
            objectId: handle._objectId,
            rect
@@ -1343,7 +1334,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
            throw e;
          });
        }
-@@ -39557,17 +39628,22 @@
+@@ -39557,17 +39629,22 @@
          const result2 = await this._client._sendMayFail("DOM.getContentQuads", {
            objectId: handle._objectId
          });
@@ -1376,7 +1367,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        async _adoptElementHandle(handle, to) {
          const nodeInfo = await this._client.send("DOM.describeNode", {
-@@ -39580,19 +39656,17 @@
+@@ -39580,19 +39657,17 @@
            backendNodeId,
            executionContextId: to.delegate._contextId
          });
@@ -1399,7 +1390,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
      init_page();
      init_crExecutionContext();
      init_crNetworkManager();
-@@ -39606,41 +39680,32 @@
+@@ -39606,41 +39681,32 @@
          super(browserContext, url3);
          this._session = session;
          this.browserContext = browserContext;
@@ -1454,7 +1445,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          session.on("Inspector.targetReloadedAfterCrash", () => {
            session._sendMayFail("Runtime.runIfWaitingForDebugger", {});
          });
-@@ -39651,22 +39716,16 @@
+@@ -39651,22 +39717,16 @@
          super.didClose();
        }
        async updateOffline() {
@@ -1483,7 +1474,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        async updateUserAgent() {
          const options = this.browserContext._options;
-@@ -39674,20 +39733,20 @@
+@@ -39674,20 +39734,20 @@
            userAgent: options.userAgent || "",
            acceptLanguage: options.locale,
            userAgentMetadata: calculateUserAgentMetadata(options)
@@ -1511,7 +1502,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
        }
        requestFailed(request2, _canceled) {
          this.browserContext.emit(BrowserContext.Events.RequestFailed, request2);
-@@ -39697,17 +39756,14 @@
+@@ -39697,17 +39757,14 @@
        }
        requestStarted(request2, route2) {
          this.browserContext.emit(BrowserContext.Events.Request, request2);
@@ -1531,7 +1522,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
  function shouldProxyLoopback(bypass) {
    if (process.env.PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK)
      return false;
-@@ -44258,6 +44314,7 @@
+@@ -44258,6 +44315,7 @@
  var init_crDevTools = __esm({
    "packages/playwright-core/src/server/chromium/crDevTools.ts"() {
      "use strict";
@@ -1539,7 +1530,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
      import_fs25 = __toESM(require("fs"));
      kBindingName2 = "__pw_devtools__";
      CRDevTools = class {
-@@ -44266,9 +44323,8 @@
+@@ -44266,9 +44324,8 @@
          this._savePromise = Promise.resolve();
        }
        install(session) {
@@ -1551,7 +1542,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
            const parsed = JSON.parse(event.payload);
            let result2 = void 0;
            if (parsed.method === "getPreferences") {
-@@ -44294,13 +44350,12 @@
+@@ -44294,13 +44351,12 @@
            session.send("Runtime.evaluate", {
              expression: `window.DevToolsAPI.embedderMessageAck(${parsed.id}, ${JSON.stringify(result2)})`,
              contextId: event.executionContextId
@@ -1570,7 +1561,7 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
          (() => {
            const init = () => {
              // Lazy init happens when InspectorFrontendHost is initialized.
-@@ -44322,20 +44377,17 @@
+@@ -44322,20 +44378,17 @@
              set(v) { value = v; init(); },
            });
          })()
@@ -1595,3 +1586,21 @@ diff --git a/node_modules/playwright-core/lib/coreBundle.js b/node_modules/playw
  function profileInUseError(logs) {
    const markers = [
      "Failed to create a ProcessSingleton for your profile directory.",
+@@ -44782,6 +44835,17 @@
+           if (proxyBypassRules.length > 0)
+             chromeArguments.push(`--proxy-bypass-list=${proxyBypassRules.join(";")}`);
+         }
++        if (process.env['REBROWSER_PATCHES_WEBDRIVER_FIX'] !== '0') {
++          const featuresPrefix = '--disable-features=';
++          const patchedArguments = chromeArguments
++            .filter((a) => a !== '--disable-ipc-flooding-protection' && a !== '--disable-popup-blocking')
++            .map((a) => a.startsWith(featuresPrefix) ? featuresPrefix + a.substring(featuresPrefix.length).split(',').filter((f) => f !== 'ThirdPartyStoragePartitioning').join(',') : a);
++          const blinkPrefix = '--disable-blink-features=';
++          const userBlinkFeatures = args.filter((a) => a.startsWith(blinkPrefix)).flatMap((a) => a.substring(blinkPrefix.length).split(',')).map((f) => f.trim()).filter(Boolean);
++          patchedArguments.push(blinkPrefix + [...new Set(['AutomationControlled', ...userBlinkFeatures])].join(','));
++          patchedArguments.push(...args.filter((a) => !a.startsWith(blinkPrefix)));
++          return patchedArguments;
++        }
+         chromeArguments.push(...args);
+         return chromeArguments;
+       }
