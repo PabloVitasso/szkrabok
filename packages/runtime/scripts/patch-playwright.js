@@ -366,32 +366,23 @@ const patches = [
   {
     name: 'page: Worker constructor add targetId+session',
     section: 'packages/playwright-core/src/server/page.ts',
-    apply: sec => strReplace(
-      'page: Worker constructor add targetId+session',
-      sec,
-      `constructor(parent, url3, onDisconnect) {
+    apply: sec => {
+      // 1.66.0 removed onDisconnect. Keep its slot so the Chromium callsite
+      // uses the same argument positions for old and new cores.
+      const legacy = sec.includes('constructor(parent, url3, onDisconnect) {')
+      const params = legacy ? 'parent, url3, onDisconnect' : 'parent, url3'
+      const patchedParams = legacy ? params : `${params}, _unused`
+      return strReplace(
+        'page: Worker constructor add targetId+session',
+        sec,
+        `constructor(${params}) {
+        super(parent, "worker");`,
+        `constructor(${patchedParams}, targetId, session) {
         super(parent, "worker");
-        this._executionContextPromise = new ManualPromise();
-        this._workerScriptLoaded = false;
-        this.existingExecutionContext = null;
-        this.openScope = new LongStandingScope();
-        this.attribution.worker = this;
-        this.url = url3;
-        this._onDisconnect = onDisconnect;
-      }`,
-      `constructor(parent, url3, onDisconnect, targetId, session) {
-        super(parent, "worker");
-        this._executionContextPromise = new ManualPromise();
-        this._workerScriptLoaded = false;
-        this.existingExecutionContext = null;
-        this.openScope = new LongStandingScope();
-        this.attribution.worker = this;
-        this.url = url3;
-        this._onDisconnect = onDisconnect;
         this._targetId = targetId;
-        this._session = session;
-      }`
-    ),
+        this._session = session;`
+      )
+    },
   },
 
   // ── 9. page — Worker evaluateExpression: use getExecutionContext() ──────────

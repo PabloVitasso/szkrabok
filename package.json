@@ -1,6 +1,6 @@
 {
   "name": "@pablovitasso/szkrabok",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Production-grade MCP browser automation layer with persistent sessions and stealth capabilities",
   "type": "module",
   "main": "src/index.js",
@@ -79,18 +79,17 @@
     "url": "git+https://github.com/PabloVitasso/szkrabok.git"
   },
   "dependencies": {
-    "@babel/generator": "7.29.13",
-    "@babel/parser": "7.29.13",
-    "@babel/traverse": "7.29.13",
-    "@babel/types": "7.29.11",
+    "@babel/generator": "7.29.19",
+    "@babel/parser": "7.29.19",
+    "@babel/traverse": "7.29.18",
+    "@babel/types": "7.29.18",
     "@modelcontextprotocol/sdk": "1.32.2",
     "commander": "14.0.3",
     "dotenv": "18.0.10",
     "patch-package": "8.0.1",
-    "playwright": "1.65.0",
-    "playwright-core": "1.65.0",
+    "playwright": "1.66.0",
+    "playwright-core": "1.66.0",
     "playwright-extra": "4.3.6",
-    "puppeteer-core": "24.42.0",
     "puppeteer-extra-plugin-stealth": "2.11.2",
     "smol-toml": "1.9.1",
     "zod": "4.6.7"
@@ -107,12 +106,11 @@
     "@eslint/js": "10.0.1",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "eslint": "10.14.0",
-    "eslint-config-prettier": "10.1.8",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
     "eslint-plugin-node": "11.1.0",
-    "globals": "17.14.0",
-    "prettier": "3.10.0",
-    "puppeteer-extra": "3.3.6"
+    "globals": "17.15.0",
+    "prettier": "3.10.3"
   },
   "eslintConfig": {
     "_comment": "Ignored by ESLint 9+ — rules live in eslint.config.js"

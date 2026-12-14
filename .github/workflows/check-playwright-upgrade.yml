@@ -11,20 +11,21 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Use Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
 
       - name: Install semver
-        run: npm install semver@7 --no-save
+        run: npm install --prefix "$RUNNER_TEMP/drift-check" --no-audit --ignore-scripts semver@7.8.6
 
       - name: Check playwright-core drift
         shell: bash
         run: |
           set -Eeuo pipefail
+          export NODE_PATH="$RUNNER_TEMP/drift-check/node_modules"
 
           fail() {
             echo "FAIL[$1]: $2"
@@ -68,5 +69,6 @@ jobs:
             echo "See docs/development.md#upgrading-playwright-core"
             exit 1
           fi
+          [ "${rc:-0}" = 0 ] || fail 14 "cannot compare pinned and latest versions"
 
           echo "OK: playwright-core@$PINNED is up to date"
