@@ -463,6 +463,18 @@ All dependencies in `package.json` and `packages/runtime/package.json` are pinne
    That command should produce no output (only `engines.node` and `peerDependencies` ranges are acceptable).
 4. When bumping a package, always update **both** `package.json` and `packages/runtime/package.json` if the package appears in both (e.g. `playwright`, `playwright-core`, `smol-toml`, `@modelcontextprotocol/sdk`).
 
+### Legacy profile-plugin override
+
+The root manifest scopes `puppeteer-extra-plugin-user-data-dir@2.3.3` to the
+pinned stealth plugin. Version 2.3.3 uses Node's built-in cleanup instead of
+bringing in `rimraf@3` and the affected `glob@7` ([GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)).
+Szkrabok does not load the profile plugin: the existing launch-hook tests
+verify it stays disabled.
+
+This override applies when Szkrabok is the install root (including its GitHub
+source checkout). npm ignores overrides declared by a dependency, so installing
+Szkrabok as a dependency in another project does not inherit the override.
+
 ### Held back by the Node floor
 
 `engines.node` is `>=20.0.0`, so `npm run deps:update` (npm-check-updates) must not be run blindly:
