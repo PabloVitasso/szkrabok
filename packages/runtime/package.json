@@ -1,6 +1,6 @@
 {
   "name": "@szkrabok/runtime",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "szkrabok — browser bootstrap, stealth, session pool, MCP client.",
   "type": "module",
   "main": "index.js",
@@ -17,8 +17,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "chrome-launcher": "1.2.3",
-    "playwright": "1.65.0",
-    "playwright-core": "1.65.0",
+    "playwright": "1.66.0",
+    "playwright-core": "1.66.0",
     "playwright-extra": "4.3.6",
     "puppeteer-extra-plugin-stealth": "2.11.2",
     "smol-toml": "1.9.1"
