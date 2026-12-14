@@ -255,7 +255,7 @@ When upgrading:
    ```
    All 12 entries must report `patched`. If any fail, the script rolls back and exits 1 — the anchor string changed upstream and the patch script needs updating first.
 
-   **Patch locations (as of 1.65.0):**
+   **Patch locations (as of 1.66.0):**
 
    Since 1.60.0 all server source is compiled into a single `lib/coreBundle.js` (esbuild). The patch script uses `patchSection(src, sectionPath, fn)` to scope each transform to its source module via esbuild-emitted `// packages/playwright-core/src/<path>` headers.
 
@@ -268,7 +268,7 @@ When upgrading:
    | crServiceWorker — Runtime.enable | `src/server/chromium/crServiceWorker.ts` | Suppresses `Runtime.enable` (AST) |
    | frames — executionContextsCleared | `src/server/frames.ts` | Emits `executionContextsCleared` on commit |
    | frames — context() rewire | `src/server/frames.ts` | Rewires `context()` to use `__re__emitExecutionContext` (preserves any `noUtilityWorld` guard) |
-   | page — Worker constructor | `src/server/page.ts` | Adds `targetId`+`session` params (after `onDisconnect`) |
+   | page — Worker constructor | `src/server/page.ts` | Adds `targetId`+`session` params after the legacy `onDisconnect` slot |
    | page — evaluateExpression | `src/server/page.ts` | Inserts `getExecutionContext()`, updates `evaluateExpression` |
    | page — PageBinding.dispatch | `src/server/page.ts` | Guards non-JSON payloads |
    | utilityScriptSource | `src/generated/utilityScriptSource.ts` | Renames `UtilityScript` class inside embedded string |
@@ -285,6 +285,7 @@ When upgrading:
    | 1.63.0 | `PageBinding.dispatch` param renamed `context2` → `context` in `page.ts` section |
    | 1.64.1 | crPage Worker callsite CDP session variable renamed `session2` → `session`; page.ts `Worker.evaluateExpression`/`Handle` param renamed `arg` → `arg2`. The patch script detects the session variable name. **1.63.0 is no longer covered:** its `page.ts` evaluate methods use the pre-rename `arg` form, which patch #9's fallback branch (now `arg2` / `_executionContext`) does not match, so the generator aborts before patch #12. The 1.63.0 patch was dropped — the shipped pin is 1.65.0. |
    | 1.65.0 | `Worker` gained `_executionContext(progress2)` (races `_executionContextPromise` against `openScope`) and the evaluate methods now delegate to it — the patch hooks `_executionContext` and keeps the race. `Frame.context()` promise locals renamed `contextOrDestroyedReason`/`destroyedReason` → `contextOrDestroyedError`/`destroyedError`, and `throw new Error(…)` → `throw` — the patch now anchors on the signature only and inserts ahead of the promise tail, so it survives that drift. Needs a fresh Chromium (`npx playwright install chromium`) and Firefox revision; `docs/development.md#refreshing-firefox-binaries-after-a-playwright-core-upgrade`.
+   | 1.66.0 | Upstream removed `onDisconnect` from the Worker constructor. The patch preserves its positional slot so the same Chromium callsite works with either signature. Stock browsers now use Chromium 160.0.8195.19 (revision 1259) and Firefox 162.0 (revision 1586). |
 
    If a patch fails, the script rolls back and prints which anchor wasn't found. Update the anchor string in `patch-playwright.js`. The verify script, `doctor`, `launch()` and the patch tests only check markers, not anchors — no changes needed there unless you add or remove a patch. Markers live in one place: `packages/runtime/patch-check.js`.
 
@@ -464,15 +465,14 @@ All dependencies in `package.json` and `packages/runtime/package.json` are pinne
 
 ### Held back by the Node floor
 
-`engines.node` is `>=20.0.0`, so `npm run deps:update` (npm-check-updates) must not be run blindly — three majors raise the floor above it:
+`engines.node` is `>=20.0.0`, so `npm run deps:update` (npm-check-updates) must not be run blindly:
 
 | Package | Latest | Held back at | Why |
 |---------|--------|--------------|-----|
 | `commander` | 15.1.0 | 14.0.3 | 15.x needs Node `>=22.12.0` |
-| `puppeteer-core` | 25.17.0 | 24.42.0 | 25.x needs Node `>=22.12.0` |
-| `@babel/parser` / `traverse` / `generator` / `types` | 8.1.0 | 7.29.x | 8.x is ESM-only; `patch-playwright.js` uses `require()` on them |
+| `@babel/parser` / `traverse` / `generator` / `types` | 8.x | 7.29.x | 8.x requires newer Node and is ESM-only; `patch-playwright.js` uses `require()` on them |
 
-Raise `engines.node` first if any of these are wanted.
+Szkrabok uses Playwright, not Puppeteer. The stealth plugins run through `playwright-extra`; neither of the optional Puppeteer packages needs to be installed.
 
 ## Consumer projects
 
